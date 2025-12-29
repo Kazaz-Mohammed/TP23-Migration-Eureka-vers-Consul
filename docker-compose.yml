@@ -1,0 +1,110 @@
+services:
+  consul:
+    image: hashicorp/consul:latest
+    container_name: consul
+    ports:
+      - "8500:8500"
+    command: consul agent -dev -client=0.0.0.0
+    networks:
+      - microservices-network
+
+  mysql-client:
+    image: mysql:8.0
+    container_name: mysql-client
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: Micro_ClientDB
+    ports:
+      - "3309:3306"
+    volumes:
+      - mysql-client-data:/var/lib/mysql
+    networks:
+      - microservices-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-car:
+    image: mysql:8.0
+    container_name: mysql-car
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: carservicedb
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-car-data:/var/lib/mysql
+    networks:
+      - microservices-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  client-service:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: client-service
+    ports:
+      - "8088:8088"
+    environment:
+      SPRING_CLOUD_CONSUL_HOST: consul
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-client:3306/Micro_ClientDB?createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+    depends_on:
+      consul:
+        condition: service_started
+      mysql-client:
+        condition: service_healthy
+    networks:
+      - microservices-network
+
+  car-service:
+    build:
+      context: ./car
+      dockerfile: Dockerfile
+    container_name: car-service
+    ports:
+      - "8083:8082"
+    environment:
+      SPRING_CLOUD_CONSUL_HOST: consul
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-car:3306/carservicedb?createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+    depends_on:
+      consul:
+        condition: service_started
+      mysql-car:
+        condition: service_healthy
+    networks:
+      - microservices-network
+
+  gateway-service:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: gateway-service
+    ports:
+      - "8889:8888"
+    environment:
+      SPRING_CLOUD_CONSUL_HOST: consul
+    depends_on:
+      - consul
+      - client-service
+      - car-service
+    networks:
+      - microservices-network
+
+networks:
+  microservices-network:
+    driver: bridge
+
+volumes:
+  mysql-client-data:
+  mysql-car-data:
+
